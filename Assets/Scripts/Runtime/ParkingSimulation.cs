@@ -95,6 +95,12 @@ namespace AutonomousParking
 
             playerView = MakeRect("PlayerCar", new Color(0.16f, 0.40f, 0.78f), 5);
 
+            GameObject nose = MakeRect("PlayerNose", new Color(1f, 0.85f, 0.1f), 6);
+            nose.transform.SetParent(playerView.transform, false);
+            // Маркер ставим у переднего бампера: x = +0.5 - небольшой отступ
+            nose.transform.localPosition = new Vector3(0.35f, 0f, 0f);
+            nose.transform.localScale = new Vector3(0.25f, 0.5f, 1f);
+
             trailObject = new GameObject("Trail");
             trailLine = trailObject.AddComponent<LineRenderer>();
             ConfigureLine(trailLine, new Color(0.10f, 0.35f, 0.9f), 0.035f, 4);
