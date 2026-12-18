@@ -6,6 +6,7 @@ namespace AutonomousParking
     {
         public VehicleState Vehicle;
         public Vector2 Velocity;
+        public bool IsAlive { get; private set; } = true;
 
         public MovingObstacle(VehicleState vehicle, Vector2 direction, float speed)
         {
@@ -16,12 +17,24 @@ namespace AutonomousParking
 
         public void Step(float dt, float width, float height)
         {
+            if (!IsAlive) return;
+
             Vehicle.RearAxle += Velocity * dt;
-            if (Vehicle.RearAxle.x < 0.5f || Vehicle.RearAxle.x > width - 0.5f) Velocity.x *= -1f;
-            if (Vehicle.RearAxle.y < 0.5f || Vehicle.RearAxle.y > height - 0.5f) Velocity.y *= -1f;
-            Vehicle.RearAxle.x = Mathf.Clamp(Vehicle.RearAxle.x, 0.5f, width - 0.5f);
-            Vehicle.RearAxle.y = Mathf.Clamp(Vehicle.RearAxle.y, 0.5f, height - 0.5f);
-            if (Velocity.sqrMagnitude > 0.001f) Vehicle.Heading = Mathf.Atan2(Velocity.y, Velocity.x);
+
+            // Машина исчезает, когда полностью вышла за границы карты
+            float margin = Mathf.Max(Vehicle.Length, Vehicle.Width) + 0.5f;
+            if (Vehicle.RearAxle.x < -margin ||
+                Vehicle.RearAxle.x > width + margin ||
+                Vehicle.RearAxle.y < -margin ||
+                Vehicle.RearAxle.y > height + margin)
+            {
+                IsAlive = false;
+                return;
+            }
+
+            // НЕ отражаем от границ: пусть едет за край и исчезает
+            if (Velocity.sqrMagnitude > 0.001f)
+                Vehicle.Heading = Mathf.Atan2(Velocity.y, Velocity.x);
         }
 
         public Vector2 Predict(float t) => Vehicle.RearAxle + Velocity * t;

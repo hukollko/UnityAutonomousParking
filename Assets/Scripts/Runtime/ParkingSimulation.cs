@@ -168,7 +168,27 @@ namespace AutonomousParking
             int steps = 0;
             while (accumulator >= fixedStep && steps < 8)
             {
-                foreach (MovingObstacle o in obstacles) o.Step(fixedStep, map.worldWidth, map.worldHeight);
+                for (int i = obstacles.Count - 1; i >= 0; i--)
+                {
+                    obstacles[i].Step(fixedStep, map.worldWidth, map.worldHeight);
+                    if (!obstacles[i].IsAlive)
+                    {
+                        // Удаляем визуальный объект
+                        if (i < obstacleViews.Count && obstacleViews[i] != null)
+                        {
+                            if (obstacleViews[i].gameObject != null)
+                                Destroy(obstacleViews[i].gameObject);
+                            obstacleViews.RemoveAt(i);
+                        }
+                        // Удаляем из dynamicViews (по соответствию)
+                        if (i < dynamicViews.Count)
+                        {
+                            if (dynamicViews[i] != null) Destroy(dynamicViews[i]);
+                            dynamicViews.RemoveAt(i);
+                        }
+                        obstacles.RemoveAt(i);
+                    }
+                }
                 controller.Step(player, map, obstacles, fixedStep);
                 accumulator -= fixedStep;
                 steps++;
