@@ -11,7 +11,15 @@ namespace AutonomousParking
         private float stableTime;
         private float turnForwardTime;
         private float turnBackTime;
-        private int turnStep; // 0 = вперёд с рулём, 1 = назад с противоположным
+        private int turnStep;
+
+        // --- объезд препятствий с гистерезисом ---
+        private enum AvoidState { None, Reversing, Steering }
+        private AvoidState avoidState = AvoidState.None;
+        private int avoidDirection = 0;      // +1 вправо, -1 влево
+        private float avoidHoldTimer = 0f;   // минимальное удержание режима
+        private const float AvoidHoldTime = 0.8f;
+        private float stuckTimer = 0f;
 
         public ParkingPhase Phase { get; private set; }
         public string Status { get; private set; }
@@ -32,6 +40,11 @@ namespace AutonomousParking
             turnForwardTime = 0f;
             turnBackTime = 0f;
             turnStep = 0;
+            avoidState = AvoidState.None;
+            avoidDirection = 0;
+            avoidHoldTimer = 0f;
+            stuckTimer = 0f;
+
             Trail.Clear();
             Trail.Add(car.RearAxle);
             DirectionChanges = 0;
@@ -75,7 +88,7 @@ namespace AutonomousParking
                 }
             }
 
-            // 2. Turn: трёхточечный разворот (вперёд/назад с полным рулём), пока нос не от гаража (Heading ≈ PI)
+            // 2. Turn: трёхточечный разворот
             if (Phase == ParkingPhase.Turn)
             {
                 float headingErr = Geometry2D.NormalizeAngle(car.Heading - Mathf.PI) * Mathf.Rad2Deg;
@@ -129,7 +142,6 @@ namespace AutonomousParking
                 return;
             }
 
-            // ---------- Управление по фазам ----------
             float command = 0f;
             float steer = 0f;
             string ruleName = "";
@@ -144,25 +156,100 @@ namespace AutonomousParking
                 float desiredAngle = Mathf.Atan2(dy, dx);
                 float targetAngle = Geometry2D.NormalizeAngle(desiredAngle - car.Heading) * Mathf.Rad2Deg;
 
-                steer = Mathf.Clamp(targetAngle / 35f, -1f, 1f);
-                command = car.MaxForwardSpeed * 0.5f;
+                // ==== ГИСТЕРЕЗИС ОБЪЕЗДА ====
+                if (avoidHoldTimer > 0f) avoidHoldTimer -= dt;
 
-                if (sr.Front < 0.35f) { command = 0f; steer = sr.Left > sr.Right ? 0.7f : -0.7f; ruleName = "A: obstacle"; }
-                else if (distNorm < 0.35f) { command = 0f; ruleName = "A: at pre-garage"; }
-                else ruleName = "A: forward to pre-garage";
+                if (avoidState == AvoidState.None)
+                {
+                    if (sr.Front < 0.55f)
+                    {
+                        // Препятствие впереди — решаем, объезжать или откатываться
+                        if (sr.Front < 0.30f)
+                        {
+                            avoidState = AvoidState.Reversing;
+                            avoidDirection = sr.Left > sr.Right ? 1 : -1;
+                            avoidHoldTimer = AvoidHoldTime;
+                        }
+                        else
+                        {
+                            avoidState = AvoidState.Steering;
+                            avoidDirection = sr.Left > sr.Right ? 1 : -1;
+                            avoidHoldTimer = AvoidHoldTime;
+                        }
+                    }
+                }
+                else if (avoidState == AvoidState.Reversing)
+                {
+                    // Откатываемся, пока спереди не станет свободно (>0.9) и удержание не истечёт
+                    if (sr.Front > 0.9f && avoidHoldTimer <= 0f)
+                    {
+                        avoidState = AvoidState.Steering;
+                        avoidHoldTimer = AvoidHoldTime;
+                    }
+                }
+                else if (avoidState == AvoidState.Steering)
+                {
+                    // Едем с рулём, пока спереди не станет свободно (>1.1) и удержание не истечёт
+                    if (sr.Front > 1.1f && avoidHoldTimer <= 0f)
+                    {
+                        avoidState = AvoidState.None;
+                        avoidDirection = 0;
+                    }
+                }
+
+                // ==== Управление по состоянию объезда ====
+                if (avoidState == AvoidState.Reversing)
+                {
+                    command = -car.MaxReverseSpeed * 0.3f;
+                    steer = -avoidDirection * 0.8f; // при заднем ходе знак руля противоположен
+                    ruleName = "A: reverse away";
+                }
+                else if (avoidState == AvoidState.Steering)
+                {
+                    command = car.MaxForwardSpeed * 0.35f;
+                    steer = avoidDirection * 0.8f;
+                    ruleName = $"A: steering {(avoidDirection > 0 ? "right" : "left")}";
+                }
+                else
+                {
+                    // Обычное движение к точке
+                    steer = Mathf.Clamp(targetAngle / 35f, -1f, 1f);
+                    command = car.MaxForwardSpeed * 0.5f;
+                    ruleName = "A: forward to pre-garage";
+                }
+
+                // Если застряли (скорость ≈ 0) — откатываемся
+                if (Mathf.Abs(car.Speed) < 0.05f)
+                    stuckTimer += dt;
+                else
+                    stuckTimer = 0f;
+
+                if (stuckTimer > 1.2f)
+                {
+                    avoidState = AvoidState.Reversing;
+                    avoidHoldTimer = AvoidHoldTime;
+                    command = -car.MaxReverseSpeed * 0.35f;
+                    steer = -avoidDirection * 0.9f;
+                    ruleName = "A: stuck — reverse escape";
+                    stuckTimer = 0f;
+                }
+
+                if (distNorm < 0.35f && avoidState == AvoidState.None)
+                {
+                    command = 0f;
+                    ruleName = "A: at pre-garage";
+                }
             }
             else if (Phase == ParkingPhase.Turn)
             {
                 float headingErr = Geometry2D.NormalizeAngle(car.Heading - Mathf.PI) * Mathf.Rad2Deg;
-                float steerDir = headingErr > 0 ? -1f : 1f; // если нос правее PI — крутим влево
+                float steerDir = headingErr > 0 ? -1f : 1f;
 
-                // Определяем, куда можно двигаться: вперёд свободно?
                 bool frontFree = sr.Front > 0.45f;
                 bool rearFree = sr.Rear > 0.45f;
 
                 if (turnStep == 0)
                 {
-                    // Едем вперёд с полным рулём, пока есть место
                     if (frontFree)
                     {
                         command = car.MaxForwardSpeed * 0.35f;
@@ -172,14 +259,12 @@ namespace AutonomousParking
                     }
                     else
                     {
-                        // Спереди стена — переходим к откату назад с противоположным рулём
                         turnStep = 1;
                         turnBackTime = 0f;
                     }
                 }
                 else
                 {
-                    // Откат назад с противоположным рулём, чтобы довернуть нос
                     if (rearFree)
                     {
                         command = -car.MaxReverseSpeed * 0.3f;
@@ -189,7 +274,6 @@ namespace AutonomousParking
                     }
                     else
                     {
-                        // Сзади стена — снова вперёд
                         turnStep = 0;
                         turnForwardTime = 0f;
                     }
@@ -213,7 +297,6 @@ namespace AutonomousParking
                 float lateral = car.RearAxle.y - garageCenterY;
                 float xNorm = Mathf.Clamp(50f + (lateral / maxLateral) * 50f, 0f, 100f);
 
-                // phi = 90° при Heading = PI (нос от гаража)
                 float headingErrDeg = Geometry2D.NormalizeAngle(car.Heading - Mathf.PI) * Mathf.Rad2Deg;
                 float phi = 90f - headingErrDeg;
 
@@ -243,12 +326,19 @@ namespace AutonomousParking
             bool moved = car.TryStep(dt, command, steer, map, obstacles);
             if (!moved)
             {
-                // Если упёрлись — принудительно меняем направление в Turn (трёхточечный)
                 if (Phase == ParkingPhase.Turn)
                 {
+                    // при столкновении в развороте переключаем направление
                     turnStep = (turnStep == 0) ? 1 : 0;
                     turnForwardTime = 0f;
                     turnBackTime = 0f;
+                }
+                else if (Phase == ParkingPhase.Approach)
+                {
+                    // в подъезде — уходим в откат
+                    avoidState = AvoidState.Reversing;
+                    avoidDirection = sr.Left > sr.Right ? 1 : -1;
+                    avoidHoldTimer = AvoidHoldTime;
                 }
             }
 
