@@ -33,6 +33,15 @@ namespace AutonomousParking
         private Texture2D whiteTexture;
         private Sprite whiteSprite;
 
+        // ===== Редактор карты =====
+        private bool editMode = false;
+        private int editTool = 1; // 1=walls, 2=garage, 3=preGaragePoint, 4=playerStart, 5=garage size
+        private int selectedWall = -1;
+        private bool draggingWall = false;
+        private Vector2 dragOffset;
+        private bool creatingWall = false;
+        private Vector2 createStart;
+
         private void Start()
         {
             map = MapData.Open();
@@ -94,10 +103,9 @@ namespace AutonomousParking
             }
 
             playerView = MakeRect("PlayerCar", new Color(0.16f, 0.40f, 0.78f), 5);
-
+            // Маркер носа
             GameObject nose = MakeRect("PlayerNose", new Color(1f, 0.85f, 0.1f), 6);
             nose.transform.SetParent(playerView.transform, false);
-            // Маркер ставим у переднего бампера: x = +0.5 - небольшой отступ
             nose.transform.localPosition = new Vector3(0.35f, 0f, 0f);
             nose.transform.localScale = new Vector3(0.25f, 0.5f, 1f);
 
@@ -113,6 +121,12 @@ namespace AutonomousParking
                 sensorLines.Add(lr);
             }
 
+            RebuildPreGarageMarker();
+        }
+
+        private void RebuildPreGarageMarker()
+        {
+            if (preGarageMarker != null) Destroy(preGarageMarker);
             if (map.preGaragePoint != null)
             {
                 preGarageMarker = MakeRect("PreGaragePoint", new Color(0.95f, 0.85f, 0.1f), 3);
@@ -167,6 +181,13 @@ namespace AutonomousParking
 
         private void Update()
         {
+            if (editMode)
+            {
+                HandleEditInput();
+                UpdateVisuals();
+                return;
+            }
+
             HandleWorldInput();
             if (paused || controller == null) { UpdateVisuals(); return; }
 
@@ -179,14 +200,11 @@ namespace AutonomousParking
                     obstacles[i].Step(fixedStep, map.worldWidth, map.worldHeight);
                     if (!obstacles[i].IsAlive)
                     {
-                        // Удаляем визуальный объект
                         if (i < obstacleViews.Count && obstacleViews[i] != null)
                         {
-                            if (obstacleViews[i].gameObject != null)
-                                Destroy(obstacleViews[i].gameObject);
+                            if (obstacleViews[i].gameObject != null) Destroy(obstacleViews[i].gameObject);
                             obstacleViews.RemoveAt(i);
                         }
-                        // Удаляем из dynamicViews (по соответствию)
                         if (i < dynamicViews.Count)
                         {
                             if (dynamicViews[i] != null) Destroy(dynamicViews[i]);
@@ -203,11 +221,187 @@ namespace AutonomousParking
             UpdateVisuals();
         }
 
+        // ============ РЕДАКТОР КАРТЫ ============
+        private void HandleEditInput()
+        {
+            if (cam == null) return;
+
+            // Инструменты
+            if (Input.GetKeyDown(KeyCode.Alpha1)) { editTool = 1; statusMessage = "Редактор: стены"; }
+            if (Input.GetKeyDown(KeyCode.Alpha2)) { editTool = 2; statusMessage = "Редактор: гараж"; }
+            if (Input.GetKeyDown(KeyCode.Alpha3)) { editTool = 3; statusMessage = "Редактор: точка перед гаражом"; }
+            if (Input.GetKeyDown(KeyCode.Alpha4)) { editTool = 4; statusMessage = "Редактор: старт машины"; }
+            if (Input.GetKeyDown(KeyCode.Alpha5)) { editTool = 5; statusMessage = "Редактор: размер гаража"; }
+
+            Vector3 mouseWorld = cam.ScreenToWorldPoint(Input.mousePosition);
+            Vector2 mp = new Vector2(mouseWorld.x, mouseWorld.y);
+
+            if (editTool == 1) // стены
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    int hit = FindWallAt(mp);
+                    if (hit >= 0)
+                    {
+                        selectedWall = hit;
+                        draggingWall = true;
+                        RectData w = map.walls[hit];
+                        dragOffset = mp - new Vector2(w.x, w.y);
+                        statusMessage = "Стена выбрана — тяните мышкой";
+                    }
+                    else
+                    {
+                        selectedWall = -1;
+                        creatingWall = true;
+                        createStart = mp;
+                    }
+                }
+
+                if (draggingWall && selectedWall >= 0 && Input.GetMouseButton(0))
+                {
+                    RectData w = map.walls[selectedWall];
+                    Vector2 newPos = mp - dragOffset;
+                    w.x = newPos.x;
+                    w.y = newPos.y;
+                    UpdateWallVisual(selectedWall);
+                }
+
+                if (draggingWall && Input.GetMouseButtonUp(0))
+                {
+                    draggingWall = false;
+                    statusMessage = "Стена перемещена";
+                }
+
+                if (creatingWall && Input.GetMouseButton(0))
+                {
+                    // предпросмотр не рисуем, просто ждём отпускания
+                }
+
+                if (creatingWall && Input.GetMouseButtonUp(0))
+                {
+                    Vector2 end = mp;
+                    float x = Mathf.Min(createStart.x, end.x);
+                    float y = Mathf.Min(createStart.y, end.y);
+                    float w = Mathf.Abs(end.x - createStart.x);
+                    float h = Mathf.Abs(end.y - createStart.y);
+                    if (w > 0.3f && h > 0.3f)
+                    {
+                        map.walls.Add(new RectData { x = x, y = y, width = w, height = h });
+                        BuildScene();
+                        statusMessage = "Новая стена добавлена";
+                    }
+                    creatingWall = false;
+                }
+
+                if (Input.GetMouseButtonDown(1))
+                {
+                    int hit = FindWallAt(mp);
+                    if (hit >= 0)
+                    {
+                        map.walls.RemoveAt(hit);
+                        selectedWall = -1;
+                        BuildScene();
+                        statusMessage = "Стена удалена";
+                    }
+                }
+            }
+            else if (editTool == 2) // гараж
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    Rect g = map.garage.ToRect();
+                    if (g.Contains(mp))
+                    {
+                        dragOffset = mp - new Vector2(map.garage.x, map.garage.y);
+                        draggingWall = true;
+                    }
+                }
+                if (draggingWall && Input.GetMouseButton(0))
+                {
+                    Vector2 newPos = mp - dragOffset;
+                    map.garage.x = newPos.x;
+                    map.garage.y = newPos.y;
+                    RebuildGarageVisual();
+                }
+                if (Input.GetMouseButtonUp(0)) draggingWall = false;
+            }
+            else if (editTool == 3) // точка перед гаражом
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    if (map.preGaragePoint == null) map.preGaragePoint = new PointData();
+                    map.preGaragePoint.x = mp.x;
+                    map.preGaragePoint.y = mp.y;
+                    RebuildPreGarageMarker();
+                    statusMessage = "Точка перед гаражом обновлена";
+                }
+            }
+            else if (editTool == 4) // старт машины
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    map.playerStart.x = mp.x;
+                    map.playerStart.y = mp.y;
+                    statusMessage = "Старт машины обновлён";
+                    ResetSimulation();
+                }
+            }
+            else if (editTool == 5) // размер гаража
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    Rect g = map.garage.ToRect();
+                    // если клик рядом с правым нижним углом — начинаем менять размер
+                    Vector2 br = new Vector2(g.xMax, g.yMin);
+                    if (Vector2.Distance(mp, br) < 0.6f)
+                    {
+                        draggingWall = true;
+                        dragOffset = br;
+                    }
+                }
+                if (draggingWall && Input.GetMouseButton(0))
+                {
+                    map.garage.width = Mathf.Max(3.5f, mp.x - map.garage.x);
+                    map.garage.height = Mathf.Max(2.8f, mp.y - map.garage.y);
+                    RebuildGarageVisual();
+                }
+                if (Input.GetMouseButtonUp(0)) draggingWall = false;
+            }
+        }
+
+        private void UpdateWallVisual(int index)
+        {
+            if (index < 0 || index >= wallViews.Count) return;
+            RectData w = map.walls[index];
+            Rect r = w.ToRect();
+            wallViews[index].transform.position = new Vector3(r.center.x, r.center.y, 0);
+            wallViews[index].transform.localScale = new Vector3(r.width, r.height, 1);
+        }
+
+        private void RebuildGarageVisual()
+        {
+            if (garageView == null) return;
+            Rect g = map.garage.ToRect();
+            garageView.transform.position = new Vector3(g.center.x, g.center.y, 0);
+            garageView.transform.localScale = new Vector3(g.width, g.height, 1);
+        }
+
+        private int FindWallAt(Vector2 p)
+        {
+            for (int i = map.walls.Count - 1; i >= 0; i--)
+            {
+                Rect r = map.walls[i].ToRect();
+                if (r.Contains(p)) return i;
+            }
+            return -1;
+        }
+
+        // ============ ИГРОВОЙ ВВОД (препятствия) ============
         private void HandleWorldInput()
         {
             if (!Input.GetMouseButtonDown(0) || cam == null) return;
             Vector3 mouse = Input.mousePosition;
-            if (mouse.y > Screen.height - 150f) return;
+            if (mouse.y > Screen.height - 170f) return;
 
             Vector3 w = cam.ScreenToWorldPoint(mouse);
             Vector2 point = new Vector2(w.x, w.y);
@@ -229,6 +423,12 @@ namespace AutonomousParking
                     {
                         obstacles.Add(new MovingObstacle(car, direction, 1.8f));
                         GameObject view = MakeRect("MovingObstacle", new Color(0.82f, 0.22f, 0.18f), 6);
+                        // нос препятствия
+                        GameObject nose = MakeRect("ObsNose", new Color(1f, 1f, 0.4f), 7);
+                        nose.transform.SetParent(view.transform, false);
+                        nose.transform.localPosition = new Vector3(0.35f, 0f, 0f);
+                        nose.transform.localScale = new Vector3(0.25f, 0.5f, 1f);
+
                         dynamicViews.Add(view);
                         obstacleViews.Add(view.GetComponent<SpriteRenderer>());
                         statusMessage = "Движущееся препятствие добавлено.";
@@ -265,7 +465,7 @@ namespace AutonomousParking
             for (int i = 0; i < sensorLines.Count; i++)
             {
                 LineRenderer lr = sensorLines[i];
-                lr.enabled = showSensors;
+                lr.enabled = showSensors && !editMode;
                 float a = player.Heading + angles[i] * Mathf.Deg2Rad;
                 Vector2 start = player.Center;
                 Vector2 end = start + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * readings.Rays[i] * player.Length;
@@ -287,43 +487,47 @@ namespace AutonomousParking
 
         private void OnGUI()
         {
-            GUI.Box(new Rect(8, 8, Screen.width - 16, 132), "АВТОНОМНАЯ ПАРКОВКА — FUZZY LOGIC");
-            GUILayout.BeginArea(new Rect(18, 30, Screen.width - 36, 105));
+            GUI.Box(new Rect(8, 8, Screen.width - 16, 152), "АВТОНОМНАЯ ПАРКОВКА — FUZZY LOGIC");
+            GUILayout.BeginArea(new Rect(18, 30, Screen.width - 36, 125));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Открытая карта", GUILayout.Width(125))) LoadMap(MapData.Open());
-            if (GUILayout.Button("Коридор", GUILayout.Width(100))) LoadMap(MapData.Corridor());
+            if (GUILayout.Button("Открытая карта", GUILayout.Width(115))) LoadMap(MapData.Open());
+            if (GUILayout.Button("Коридор", GUILayout.Width(85))) LoadMap(MapData.Corridor());
             if (GUILayout.Button(paused ? "Продолжить" : "Пауза", GUILayout.Width(90))) paused = !paused;
-            if (GUILayout.Button("Сброс", GUILayout.Width(80))) ResetSimulation();
-            if (GUILayout.Button("Датчики", GUILayout.Width(85))) showSensors = !showSensors;
-            if (GUILayout.Button("Траектория", GUILayout.Width(95))) showTrail = !showTrail;
+            if (GUILayout.Button("Сброс", GUILayout.Width(70))) ResetSimulation();
+            if (GUILayout.Button("Датчики", GUILayout.Width(80))) showSensors = !showSensors;
+            if (GUILayout.Button("Траектория", GUILayout.Width(90))) showTrail = !showTrail;
+            if (GUILayout.Button(editMode ? "Выйти из редактора" : "Редактор карты", GUILayout.Width(170)))
+            {
+                editMode = !editMode;
+                if (editMode) { paused = true; statusMessage = "Редактор: 1-стены, 2-гараж, 3-точка, 4-старт, 5-размер"; }
+                else { paused = false; ResetSimulation(); }
+            }
             GUILayout.EndHorizontal();
+
             GUILayout.BeginHorizontal();
-            GUILayout.Label("JSON в persistentDataPath:", GUILayout.Width(170));
-            mapPath = GUILayout.TextField(mapPath, GUILayout.Width(180));
+            GUILayout.Label("JSON:", GUILayout.Width(40));
+            mapPath = GUILayout.TextField(mapPath, GUILayout.Width(160));
             if (GUILayout.Button("Загрузить JSON", GUILayout.Width(110))) LoadJson();
             if (GUILayout.Button("Сохранить JSON", GUILayout.Width(110))) SaveJson();
             GUILayout.Label("Файл: " + Application.persistentDataPath, GUILayout.ExpandWidth(true));
             GUILayout.EndHorizontal();
+
             GUILayout.Label("Состояние: " + (controller == null ? "—" : controller.Phase.ToString()) +
                 " | Скорость: " + (player == null ? 0 : player.Speed).ToString("0.00") + " м/с" +
-                " | Курс: " + (player == null ? 0 : (player.Heading * Mathf.Rad2Deg)).ToString("0.0") + "°" +
-                " | Смен направления: " + (controller == null ? 0 : controller.DirectionChanges) +
-                " | Остановок: " + (controller == null ? 0 : controller.StopCount));
-            GUILayout.Label("Статус: " + statusMessage + "  " + (controller == null ? "" : controller.Status));
+                " | Курс: " + (player == null ? 0 : (player.Heading * Mathf.Rad2Deg)).ToString("0.0") + "°");
+            GUILayout.Label("Статус: " + statusMessage);
             GUILayout.Label("Правило: " + (controller == null ? "—" : controller.LastRule));
             GUILayout.EndArea();
 
-            if (controller != null && controller.LastFuzzy != null)
+            if (editMode)
             {
-                GUI.Box(new Rect(8, Screen.height - 116, Mathf.Min(650, Screen.width - 16), 108), "Активные правила нечеткой логики");
-                GUILayout.BeginArea(new Rect(18, Screen.height - 92, Mathf.Min(630, Screen.width - 36), 80));
-                foreach (string rule in controller.LastFuzzy.ActiveRules) GUILayout.Label(rule);
+                GUI.Box(new Rect(8, 168, 520, 88), "Редактор карты");
+                GUILayout.BeginArea(new Rect(18, 190, 500, 70));
+                GUILayout.Label("1: стены (ЛКМ — создать/выбрать, тянуть, ПКМ — удалить)");
+                GUILayout.Label("2: гараж (ЛКМ — перетащить) | 3: точка перед гаражом (ЛКМ)");
+                GUILayout.Label("4: старт машины (ЛКМ) | 5: размер гаража (тянуть правый нижний угол)");
                 GUILayout.EndArea();
             }
-
-            if (placingObstacle)
-                GUI.Label(new Rect(12, Screen.height - 145, 600, 25), "Добавление препятствия: второй клик задаёт направление. Esc — отмена.");
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape) placingObstacle = false;
         }
 
         private void LoadMap(MapData newMap)
