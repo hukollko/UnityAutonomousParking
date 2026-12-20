@@ -6,7 +6,7 @@ namespace AutonomousParking
     public static class PathPlanner
     {
         private const float Resolution = 0.5f;
-        private const float ObstacleMargin = 0.25f;
+        private const float ObstacleMargin = 0.75f; // half-width car + safety
 
         public static List<Vector2> FindPath(Vector2 start, Vector2 goal, MapData map)
         {
@@ -23,10 +23,8 @@ namespace AutonomousParking
 
             Vector2Int startNode = WorldToGrid(start, Resolution);
             Vector2Int goalNode = WorldToGrid(goal, Resolution);
-            if (startNode.x < 0 || startNode.x >= gridW || startNode.y < 0 || startNode.y >= gridH)
-                startNode = new Vector2Int(Mathf.Clamp(startNode.x, 0, gridW - 1), Mathf.Clamp(startNode.y, 0, gridH - 1));
-            if (goalNode.x < 0 || goalNode.x >= gridW || goalNode.y < 0 || goalNode.y >= gridH)
-                goalNode = new Vector2Int(Mathf.Clamp(goalNode.x, 0, gridW - 1), Mathf.Clamp(goalNode.y, 0, gridH - 1));
+            startNode.x = Mathf.Clamp(startNode.x, 0, gridW - 1); startNode.y = Mathf.Clamp(startNode.y, 0, gridH - 1);
+            goalNode.x = Mathf.Clamp(goalNode.x, 0, gridW - 1); goalNode.y = Mathf.Clamp(goalNode.y, 0, gridH - 1);
 
             if (!grid[startNode.x, startNode.y]) startNode = FindNearestPassable(grid, startNode, gridW, gridH);
             if (!grid[goalNode.x, goalNode.y]) goalNode = FindNearestPassable(grid, goalNode, gridW, gridH);
@@ -37,7 +35,7 @@ namespace AutonomousParking
             var gScore = new Dictionary<Vector2Int, float> { { startNode, 0f } };
             var fScore = new Dictionary<Vector2Int, float> { { startNode, Heuristic(startNode, goalNode) * Resolution } };
 
-            int maxIter = 20000, iter = 0;
+            int maxIter = 30000, iter = 0;
             while (openSet.Count > 0 && iter < maxIter)
             {
                 iter++;
@@ -61,7 +59,6 @@ namespace AutonomousParking
                         if (nb.x < 0 || nb.x >= gridW || nb.y < 0 || nb.y >= gridH) continue;
                         if (!grid[nb.x, nb.y]) continue;
                         if (dx != 0 && dy != 0 && (!grid[current.x + dx, current.y] || !grid[current.x, current.y + dy])) continue;
-
                         float tG = gScore[current] + ((dx != 0 && dy != 0) ? 1.414f : 1f) * Resolution;
                         if (!gScore.ContainsKey(nb) || tG < gScore[nb])
                         {
@@ -75,7 +72,6 @@ namespace AutonomousParking
             return new List<Vector2>();
         }
 
-        // Line-of-sight сглаживание: убираем зигзаги A*
         public static List<Vector2> SmoothPath(List<Vector2> path, MapData map)
         {
             if (path.Count < 3) return path;
@@ -92,16 +88,21 @@ namespace AutonomousParking
             return smoothed;
         }
 
+        // LOS теперь проверяет РАСШИРЕННЫЕ стены (с margin), чтобы не резать углы сквозь стену
         private static bool HasLineOfSight(Vector2 a, Vector2 b, MapData map)
         {
             foreach (RectData wall in map.walls)
-                if (Geometry2D.SegmentRect(a, b, wall.ToRect(), out _)) return false;
+            {
+                Rect w = wall.ToRect();
+                Rect expanded = new Rect(w.x - ObstacleMargin, w.y - ObstacleMargin, w.width + 2f * ObstacleMargin, w.height + 2f * ObstacleMargin);
+                if (Geometry2D.SegmentRect(a, b, expanded, out _)) return false;
+            }
             return true;
         }
 
         private static Vector2Int FindNearestPassable(bool[,] grid, Vector2Int center, int gw, int gh)
         {
-            for (int r = 1; r < 15; r++)
+            for (int r = 1; r < 20; r++)
                 for (int dx = -r; dx <= r; dx++)
                     for (int dy = -r; dy <= r; dy++)
                     {

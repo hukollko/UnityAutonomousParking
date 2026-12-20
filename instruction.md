@@ -41,3 +41,6 @@
 - [v67] A* pathfinding: глобальное планирование пути по сетке
 - [v67] Машина следует по waypoints, не застревает
 - [v67] Движущиеся препятствия: локальное ожидание (wait)
+- [v73] PathPlanner: margin 0.75 (half-width car), LOS проверяет расширенные стены (не режет углы)
+- [v73] ParkingController: лидар влияет на steer в Approach (sideBias по Left/Right лучам)
+- [v73] Rooms: две двери у каждой комнаты, без тупиков

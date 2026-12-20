@@ -12,7 +12,7 @@ namespace AutonomousParking
 
         public List<Vector2> waypoints = new List<Vector2>();
         private int waypointIndex = 0;
-        private float smoothSteer = 0f; // EMA фильтр руля
+        private float smoothSteer = 0f;
 
         public ParkingPhase Phase { get; private set; }
         public string Status { get; private set; }
@@ -23,6 +23,7 @@ namespace AutonomousParking
         public readonly List<Vector2> Trail = new List<Vector2>();
         public int DirectionChanges { get; private set; }
         public int StopCount { get; private set; }
+        public string PathInfo { get; private set; } = "";
 
         public void Reset(VehicleState car, MapData map)
         {
@@ -39,23 +40,19 @@ namespace AutonomousParking
             GarageTarget = new Vector2(gx + map.garage.width * 0.6f, gy);
 
             waypoints = PathPlanner.FindPath(car.RearAxle, PreGaragePoint, map);
+            PathInfo = "waypoints=" + waypoints.Count;
             Status = waypoints.Count > 0 ? ("Путь: " + waypoints.Count + " точек") : "Путь не найден";
             LastRule = "—"; LastFuzzy = null;
         }
 
-        // Pure Pursuit: найти lookahead-точку на пути
         private Vector2 FindLookahead(VehicleState car, float lookaheadDist)
         {
             if (waypoints.Count == 0) return PreGaragePoint;
-            // Пропускаем пройденные
             while (waypointIndex < waypoints.Count - 1 && Vector2.Distance(car.RearAxle, waypoints[waypointIndex]) < 0.6f)
                 waypointIndex++;
-            // Ищем точку на расстоянии lookahead
             for (int i = waypointIndex; i < waypoints.Count; i++)
-            {
                 if (Vector2.Distance(car.RearAxle, waypoints[i]) >= lookaheadDist)
                     return waypoints[i];
-            }
             return waypoints[waypoints.Count - 1];
         }
 
@@ -69,7 +66,7 @@ namespace AutonomousParking
             {
                 approachTime += dt;
                 float dPre = Vector2.Distance(car.RearAxle, PreGaragePoint) / car.Length;
-                if (dPre < 0.3f || waypointIndex >= waypoints.Count - 1)
+                if (dPre < 0.3f || (waypoints.Count > 0 && waypointIndex >= waypoints.Count - 1))
                 {
                     Phase = ParkingPhase.Turn; phaseTime = 0f; stableTime = 0f;
                     turnForwardTime = 0f; turnBackTime = 0f; turnStep = 0;
@@ -105,30 +102,44 @@ namespace AutonomousParking
 
             if (Phase == ParkingPhase.Approach)
             {
-                // ===== PURE PURSUIT =====
+                // ===== Pure Pursuit по глобальному A* пути =====
                 float lookahead = Mathf.Max(1.8f, car.Speed * 0.5f + 1.2f);
                 Vector2 target = FindLookahead(car, lookahead);
-
-                // Переводим в локальные координаты машины
                 Vector2 toTarget = target - car.Center;
                 float cosH = Mathf.Cos(car.Heading), sinH = Mathf.Sin(car.Heading);
                 float localX = toTarget.x * cosH + toTarget.y * sinH;
                 float localY = -toTarget.x * sinH + toTarget.y * cosH;
-
                 float alpha = Mathf.Atan2(localY, localX);
                 float curvature = 2f * Mathf.Sin(alpha) / lookahead;
                 float steerAngle = Mathf.Atan(curvature * car.WheelBase);
                 float rawSteer = Mathf.Clamp(steerAngle / car.MaxSteer, -1f, 1f);
 
-                // EMA фильтр — убираем дрожание
-                smoothSteer = 0.65f * smoothSteer + 0.35f * rawSteer;
+                // ===== ЛИДАРНАЯ КОРРЕКЦИЯ (объезд по датчикам) =====
+                // Если впереди/в lookahead-секторе по лучам препятствие ближе порога —
+                // смещаем руль в свободную сторону (Left/Right лучи).
+                float frontClear = sr.Front * car.Length;
+                float leftClear = sr.Left * car.Length;
+                float rightClear = sr.Right * car.Length;
+                float dangerDist = 1.6f;
+                if (frontClear < dangerDist)
+                {
+                    float sideBias = (leftClear > rightClear) ? -1f : 1f; // крутим в свободную сторону
+                    rawSteer = Mathf.Clamp(rawSteer + sideBias * 0.6f, -1f, 1f);
+                    ruleName = "A: lidar avoid";
+                }
+                else
+                {
+                    ruleName = "A: pure pursuit";
+                }
+
+                // EMA фильтр
+                smoothSteer = 0.7f * smoothSteer + 0.3f * rawSteer;
                 steer = smoothSteer;
 
-                // Скорость: полная на прямой, снижаем на повороте
                 float align = Mathf.Clamp01(1f - Mathf.Abs(steer) * 0.6f);
                 command = car.MaxForwardSpeed * Mathf.Lerp(0.3f, 0.5f, align);
 
-                // Ждём движущееся препятствие
+                // Движущееся на пути -> ждём
                 MovingObstacle blocker = null; float blockerDist = float.MaxValue;
                 Vector2 fwd = new Vector2(cosH, sinH);
                 foreach (var o in obstacles)
@@ -139,12 +150,11 @@ namespace AutonomousParking
                     if (dist > car.Length * 4f || dist < 0.01f) continue;
                     if (Vector2.Angle(fwd, rel) < 60f && dist < blockerDist) { blocker = o; blockerDist = dist; }
                 }
-                if (blocker != null && blocker.Velocity.sqrMagnitude > 0.05f && blockerDist < car.Length * 2.5f)
+                if (blocker != null && blocker.Velocity.sqrMagnitude > 0.05f && blockerDist < car.Length * 2.0f && frontClear < 1.2f)
                 {
                     command = 0f; steer = smoothSteer;
                     ruleName = "A: WAIT moving";
                 }
-                else ruleName = "A: pure pursuit";
             }
             else if (Phase == ParkingPhase.Turn)
             {
@@ -194,7 +204,7 @@ namespace AutonomousParking
 
             if (Phase == ParkingPhase.Turn) Status = "Разворот";
             else if (Phase == ParkingPhase.ReverseIn) Status = "Заезд задним ходом";
-            else Status = "Pure Pursuit (wp " + waypointIndex + "/" + waypoints.Count + ")";
+            else Status = "Pure Pursuit (wp " + waypointIndex + "/" + waypoints.Count + ") " + PathInfo;
         }
     }
 }

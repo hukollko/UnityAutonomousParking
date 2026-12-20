@@ -165,18 +165,18 @@ namespace AutonomousParking
         {
             MapData m = new MapData(); m.name = "Rooms"; m.worldWidth = 30f; m.worldHeight = 18f;
             m.garage = new RectData { x = 25f, y = 7.5f, width = 4f, height = 3f };
-            // Комната 1 (слева) с дверью справа
-            m.walls.Add(new RectData { x = 8f, y = 0f, width = 0.8f, height = 7f });
-            m.walls.Add(new RectData { x = 8f, y = 11f, width = 0.8f, height = 7f });
-            m.walls.Add(new RectData { x = 8f, y = 7f, width = 5f, height = 0.8f });
-            m.walls.Add(new RectData { x = 8f, y = 10.2f, width = 5f, height = 0.8f });
-            m.walls.Add(new RectData { x = 13f, y = 7f, width = 0.8f, height = 4f });
-            // Комната 2 (центр) с дверью слева и справа
-            m.walls.Add(new RectData { x = 16f, y = 0f, width = 0.8f, height = 7f });
-            m.walls.Add(new RectData { x = 16f, y = 11f, width = 0.8f, height = 7f });
-            m.walls.Add(new RectData { x = 16f, y = 7f, width = 5f, height = 0.8f });
-            m.walls.Add(new RectData { x = 16f, y = 10.2f, width = 5f, height = 0.8f });
-            m.walls.Add(new RectData { x = 21f, y = 7f, width = 0.8f, height = 4f });
+            // Комната 1: вход слева (проём), выход справа (проём)
+            m.walls.Add(new RectData { x = 8f, y = 0f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 8f, y = 12f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 8f, y = 6f, width = 0.8f, height = 6f });
+            // правая стена комнаты 1 с проёмом по центру (дверь в комнату 2)
+            m.walls.Add(new RectData { x = 13f, y = 0f, width = 0.8f, height = 7f });
+            m.walls.Add(new RectData { x = 13f, y = 11f, width = 0.8f, height = 7f });
+            // Комната 2: вход слева (тот же проём), выход справа (проём к гаражу)
+            m.walls.Add(new RectData { x = 18f, y = 0f, width = 0.8f, height = 7f });
+            m.walls.Add(new RectData { x = 18f, y = 11f, width = 0.8f, height = 7f });
+            m.walls.Add(new RectData { x = 23f, y = 0f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 23f, y = 12f, width = 0.8f, height = 6f });
             m.playerStart = new CarStartData { x = 4f, y = 9f, heading = 0f, length = 2.2f, width = 1.15f, minRadius = 2.5f };
             m.preGaragePoint = new PointData { x = 22f, y = 9f };
             return m;
