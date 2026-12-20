@@ -1,0 +1,33 @@
+# instruction.md - AutonomousParking (Fuzzy Logic)
+Последнее обновление: 2026-12-20 (v60)
+
+## Где что лежит
+- Assets/Scripts/Core/RangeSensors.cs - лидар 12 лучей + ComputeBestHeading (vector field)
+- Assets/Scripts/Core/ParkingController.cs - FSM: Approach -> Turn -> ReverseIn -> Done
+- Assets/Scripts/Core/MapData.cs - карты (Open/Corridor/Parallel/Perpendicular/Narrow/RandomMap) + AddGarageWalls
+- Assets/Scripts/Core/VehicleState.cs - физика велосипеда, Corners, TryStep/IsColliding
+- Assets/Scripts/Core/MovingObstacle.cs - препятствия: уступают игроку, коллизии стена/гараж/друг-друг
+- Assets/Scripts/Core/WheelVisualizer.cs - 4 колеса в мировом пространстве + 4 цветные траектории
+- Assets/Scripts/Core/GarageVisual.cs - ворота/разметка гаража
+- Assets/Scripts/Core/FuzzyEngine.cs - Мамдани (ReverseIn)
+- Assets/Scripts/Core/FuzzyApproachController.cs - Мамдани (Approach)
+- Assets/Scripts/Runtime/ParkingSimulation.cs - камера, UI, редактор, визуал
+
+## Что уже работает
+- Парковка в гараж (курс ~179)
+- Траектории колёс расходятся на повороте (Аккерман)
+- Препятствия уступают и не пересекаются между собой
+- Гараж закрыт для посторонних (AddGarageWalls)
+
+## TODO (по требованиям Ника)
+1. Границы карты для машины (периметр-стены) - AddBorderWalls + вызов
+2. Карты: Maze (лабиринт), Snake (змейка), Rooms (комнаты с выходом для препятствий)
+3. Редактор: ставить СТЕНЫ (не только препятствия)
+4. Лидар: реально использовать Front+Rear в принятии решений
+5. Визуал: презентабельная машина (фары/стёкла) и препятствия
+6. Оптимизация: меньше пересчётов лидара (early-out, squared dist)
+
+## Состояние сборки
+- v59: компиляция чистая (ошибок CS нет по последнему прогону)
+- Подтверждено: лидар есть, FSM есть, препятствия уступают
+- Не проверено: редактор стен, границы карты, текущий визуал машины

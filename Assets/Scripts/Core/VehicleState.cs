@@ -80,7 +80,7 @@ namespace AutonomousParking
         {
             Vector2[] corners = Corners;
             // запас: проверяем чуть увеличенный OBB (на 0.02)
-            Vector2[] expanded = ExpandCorners(corners, 0.02f);
+            Vector2[] expanded = ExpandCorners(corners, 0.1f);
 
             foreach (RectData wall in map.walls)
                 if (Geometry2D.IntersectsAabbObb(wall.ToRect(), expanded))
