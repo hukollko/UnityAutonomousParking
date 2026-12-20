@@ -189,7 +189,7 @@ namespace AutonomousParking
             paused = false;
             placingObstacle = false;
             statusMessage = "Симуляция сброшена";
-            UpdateVisuals();
+            UpdateVisuals(); DrawWaypoints();
         }
 
         private void Update()
@@ -197,12 +197,12 @@ namespace AutonomousParking
             if (editMode)
             {
                 HandleEditInput();
-                UpdateVisuals();
+                UpdateVisuals(); DrawWaypoints();
                 return;
             }
 
             HandleWorldInput();
-            if (paused || controller == null) { UpdateVisuals(); return; }
+            if (paused || controller == null) { UpdateVisuals(); DrawWaypoints(); return; }
 
             accumulator += Mathf.Min(Time.deltaTime, 0.1f);
             int steps = 0;
@@ -241,7 +241,7 @@ namespace AutonomousParking
                 steps++;
             }
             if (steps >= 8) accumulator = 0f;
-            UpdateVisuals();
+            UpdateVisuals(); DrawWaypoints();
         }
 
         // ============ РЕДАКТОР КАРТЫ ============
@@ -470,6 +470,37 @@ namespace AutonomousParking
             return false;
         }
 
+        
+        private void DrawWaypoints()
+        {
+            if (controller == null || controller.waypoints == null) return;
+            if (controller.waypoints.Count < 2) return;
+
+            for (int i = 0; i < controller.waypoints.Count - 1; i++)
+            {
+                Vector2 p1 = controller.waypoints[i];
+                Vector2 p2 = controller.waypoints[i + 1];
+                DrawLine(p1, p2, Color.cyan, 0.05f);
+            }
+        }
+
+        private void DrawLine(Vector2 start, Vector2 end, Color color, float thickness)
+        {
+            float dist = Vector2.Distance(start, end);
+            if (dist < 0.01f) return;
+
+            GameObject line = new GameObject("WaypointLine");
+            line.transform.position = new Vector3((start.x + end.x) / 2f, (start.y + end.y) / 2f, 0f);
+            line.transform.localScale = new Vector3(dist, thickness, 1f);
+
+            SpriteRenderer sr = line.AddComponent<SpriteRenderer>();
+            sr.sprite = whiteSprite;
+            sr.color = color;
+            sr.sortingOrder = 1;
+
+            float angle = Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg;
+            line.transform.rotation = Quaternion.Euler(0, 0, angle);
+        }
         private void UpdateVisuals()
         {
             if (player == null || playerView == null) return;

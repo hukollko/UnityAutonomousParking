@@ -36,15 +36,16 @@ namespace AutonomousParking
 
             if (hitPlayer || hitOther)
             {
+                // Уступаем: стоим, потом едем дальше (без отскока)
                 Vehicle.RearAxle = old;
                 yieldTimer = 0.8f;
             }
             else if (hitWorld)
             {
+                // Упёрлось в стену/гараж/границу -> уехало, НЕ возвращается
                 Vehicle.RearAxle = old;
-                Velocity = -Velocity;
-                Vehicle.RearAxle += Velocity * dt;
-                if (Blocked(map)) { IsAlive = false; return; }
+                IsAlive = false;
+                return;
             }
 
             if (Velocity.sqrMagnitude > 0.001f)
