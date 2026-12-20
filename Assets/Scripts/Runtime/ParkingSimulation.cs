@@ -531,6 +531,7 @@ namespace AutonomousParking
             }
         }
 
+            DrawInputPanel();
         private void LoadMap(MapData newMap)
         {
             try
