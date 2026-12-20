@@ -571,4 +571,79 @@ namespace AutonomousParking
             if (whiteTexture != null) Destroy(whiteTexture);
         }
     }
-}
+
+        private void DrawInputPanel()
+        {
+            if (controller == null || player == null || map == null) return;
+
+            float panelX = 10f;
+            float panelY = Screen.height - 220f;
+            float panelW = 320f;
+            float panelH = 210f;
+
+            GUI.Box(new Rect(panelX, panelY, panelW, panelH), "ВХОДНЫЕ ДАННЫЕ (Вариант 3)");
+
+            float y = panelY + 20f;
+            float lineHeight = 18f;
+
+            // 1. Карта
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight), "1. Карта: " + map.name);
+            y += lineHeight;
+
+            // 2. Радиус разворота (отн. габаритов)
+            float turnRadiusRatio = player.MinRadius / player.Length;
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "2. Радиус разворота: " + player.MinRadius.ToString("F1") + "м (" + turnRadiusRatio.ToString("F2") + "L)");
+            y += lineHeight;
+
+            // 3. Координаты начального положения
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "3. Координаты: (" + player.RearAxle.x.ToString("F1") + ", " + player.RearAxle.y.ToString("F1") + ")");
+            y += lineHeight;
+
+            // 4. Ориентация по сторонам света
+            string cardinal = GetCardinal(player.Heading);
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "4. Ориентация: " + (player.Heading * Mathf.Rad2Deg).ToString("F0") + "° [" + cardinal + "]");
+            y += lineHeight;
+
+            // 5. Дальность сенсора
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "5. Дальность сенсора: " + RangeSensors.MaxRange.ToString("F1") + "м");
+            y += lineHeight;
+
+            // 6. Максимальная скорость
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "6. Макс. скорость: " + player.MaxForwardSpeed.ToString("F1") + " м/с (вперёд), " +
+                player.MaxReverseSpeed.ToString("F1") + " м/с (назад)");
+            y += lineHeight;
+
+            // 7. Направление движения
+            string direction = player.Speed > 0.05f ? "вперёд" : (player.Speed < -0.05f ? "назад" : "стоит");
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "7. Направление: " + direction + " (" + player.Speed.ToString("F2") + " м/с)");
+            y += lineHeight + 5f;
+
+            // Решение системы
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight), "— РЕШЕНИЕ СИСТЕМЫ —");
+            y += lineHeight;
+
+            string cmd = controller.LastFuzzy != null ? controller.LastFuzzy.Speed.ToString("F2") : "—";
+            string steer = controller.LastFuzzy != null ? controller.LastFuzzy.Steering.ToString("F2") : "—";
+            string rule = controller.LastRule != null ? controller.LastRule : "—";
+
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight),
+                "Скорость: " + cmd + ", Поворот: " + steer);
+            y += lineHeight;
+            GUI.Label(new Rect(panelX + 5f, y, panelW - 10f, lineHeight), "Правило: " + rule);
+        }
+
+        private string GetCardinal(float headingRad)
+        {
+            float deg = headingRad * Mathf.Rad2Deg;
+            deg = ((deg % 360f) + 360f) % 360f;
+            if (deg < 45f || deg >= 315f) return "Восток (E)";
+            if (deg < 135f) return "Север (N)";
+            if (deg < 225f) return "Запад (W)";
+            return "Юг (S)";
+        }}
