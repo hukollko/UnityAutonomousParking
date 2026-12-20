@@ -22,9 +22,6 @@ namespace AutonomousParking
         private readonly List<GameObject> dynamicViews = new List<GameObject>();
 
         private GameObject playerView, garageView, trailObject, preGarageMarker;
-        private WheelVisualizer wheelVisualizer;
-        private SmoothMovement smoothMovement;
-        private ParkingStatistics statistics;
         private LineRenderer trailLine;
         private Camera cam;
         private float accumulator;
@@ -64,8 +61,6 @@ namespace AutonomousParking
                 cameraObject.tag = "MainCamera";
             }
             cam.orthographic = true;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.clearFlags = CameraClearFlags.SolidColor;
             cam.orthographicSize = map.worldHeight * 0.56f;
             cam.transform.position = new Vector3(map.worldWidth * 0.5f, map.worldHeight * 0.5f, -10f);
             cam.backgroundColor = new Color(0.94f, 0.95f, 0.97f);
@@ -98,8 +93,6 @@ namespace AutonomousParking
             garageView.transform.position = new Vector3(g.center.x, g.center.y, 0);
             garageView.transform.localScale = new Vector3(g.width, g.height, 1);
 
-            GarageVisual.EnhanceGarage(garageView, map.garage);
-
             foreach (RectData w in map.walls)
             {
                 GameObject wall = MakeRect("Wall", new Color(0.22f, 0.25f, 0.29f), 2);
@@ -110,9 +103,11 @@ namespace AutonomousParking
             }
 
             playerView = MakeRect("PlayerCar", new Color(0.16f, 0.40f, 0.78f), 5);
-            wheelVisualizer = new WheelVisualizer();
-            wheelVisualizer.CreateWheels();
-
+            // Маркер носа
+            GameObject nose = MakeRect("PlayerNose", new Color(1f, 0.85f, 0.1f), 6);
+            nose.transform.SetParent(playerView.transform, false);
+            nose.transform.localPosition = new Vector3(0.35f, 0f, 0f);
+            nose.transform.localScale = new Vector3(0.25f, 0.5f, 1f);
 
             trailObject = new GameObject("Trail");
             trailLine = trailObject.AddComponent<LineRenderer>();
@@ -134,7 +129,7 @@ namespace AutonomousParking
             if (preGarageMarker != null) Destroy(preGarageMarker);
             if (map.preGaragePoint != null)
             {
-            preGarageMarker = MakeRect("PreGaragePoint", new Color(0.30f, 0.55f, 0.95f, 0.55f), 3);
+                preGarageMarker = MakeRect("PreGaragePoint", new Color(0.95f, 0.85f, 0.1f), 3);
                 preGarageMarker.transform.localScale = new Vector3(0.4f, 0.4f, 1f);
                 preGarageMarker.transform.position = new Vector3(map.preGaragePoint.x, map.preGaragePoint.y, -0.2f);
             }
@@ -148,7 +143,6 @@ namespace AutonomousParking
             dynamicViews.Clear();
             foreach (LineRenderer lr in sensorLines) if (lr != null) Destroy(lr.gameObject);
             sensorLines.Clear();
-            if (wheelVisualizer != null) { wheelVisualizer.Destroy(); wheelVisualizer = null; }
             if (playerView != null) Destroy(playerView);
             if (garageView != null) Destroy(garageView);
             if (trailObject != null) Destroy(trailObject);
@@ -172,16 +166,9 @@ namespace AutonomousParking
             map.Validate();
             CarStartData s = map.playerStart;
             player = new VehicleState(s.x, s.y, s.heading, s.length, s.width, s.minRadius, new Color(0.16f, 0.40f, 0.78f));
-
             controller = new ParkingController();
-            smoothMovement = new SmoothMovement();
-            statistics = new ParkingStatistics();
-            map.AddGarageWalls(); map.AddBorderWalls();
             controller.Reset(player, map);
             obstacles.Clear();
-            if (wheelVisualizer != null) wheelVisualizer.ClearTrails();
-            if (smoothMovement != null) smoothMovement.Reset(0f, 0f);
-            if (statistics != null) statistics.Reset();
             foreach (GameObject go in dynamicViews) if (go != null) Destroy(go);
             dynamicViews.Clear();
             obstacleViews.Clear();
@@ -189,7 +176,7 @@ namespace AutonomousParking
             paused = false;
             placingObstacle = false;
             statusMessage = "Симуляция сброшена";
-            UpdateVisuals(); DrawWaypoints();
+            UpdateVisuals();
         }
 
         private void Update()
@@ -197,12 +184,12 @@ namespace AutonomousParking
             if (editMode)
             {
                 HandleEditInput();
-                UpdateVisuals(); DrawWaypoints();
+                UpdateVisuals();
                 return;
             }
 
             HandleWorldInput();
-            if (paused || controller == null) { UpdateVisuals(); DrawWaypoints(); return; }
+            if (paused || controller == null) { UpdateVisuals(); return; }
 
             accumulator += Mathf.Min(Time.deltaTime, 0.1f);
             int steps = 0;
@@ -210,7 +197,7 @@ namespace AutonomousParking
             {
                 for (int i = obstacles.Count - 1; i >= 0; i--)
                 {
-                    obstacles[i].Step(fixedStep, map, player, obstacles);
+                    obstacles[i].Step(fixedStep, map.worldWidth, map.worldHeight);
                     if (!obstacles[i].IsAlive)
                     {
                         if (i < obstacleViews.Count && obstacleViews[i] != null)
@@ -227,21 +214,11 @@ namespace AutonomousParking
                     }
                 }
                 controller.Step(player, map, obstacles, fixedStep);
-
-                if (smoothMovement != null && controller.LastFuzzy != null)
-                {
-                    smoothMovement.Update(fixedStep, controller.LastFuzzy.Speed, controller.LastFuzzy.Steering);
-                }
                 accumulator -= fixedStep;
-
-                if (statistics != null)
-                {
-                    statistics.Update(fixedStep, player, controller);
-                }
                 steps++;
             }
             if (steps >= 8) accumulator = 0f;
-            UpdateVisuals(); DrawWaypoints();
+            UpdateVisuals();
         }
 
         // ============ РЕДАКТОР КАРТЫ ============
@@ -464,54 +441,16 @@ namespace AutonomousParking
 
         private bool OverlapsMap(VehicleState car)
         {
-            if (Geometry2D.IntersectsAabbObb(map.garage.ToRect(), car.Corners)) return true;
             foreach (RectData w in map.walls)
                 if (Geometry2D.IntersectsAabbObb(w.ToRect(), car.Corners)) return true;
             return false;
         }
 
-        
-        private void DrawWaypoints()
-        {
-            if (controller == null || controller.waypoints == null) return;
-            if (controller.waypoints.Count < 2) return;
-
-            for (int i = 0; i < controller.waypoints.Count - 1; i++)
-            {
-                Vector2 p1 = controller.waypoints[i];
-                Vector2 p2 = controller.waypoints[i + 1];
-                DrawLine(p1, p2, Color.cyan, 0.05f);
-            }
-        }
-
-        private void DrawLine(Vector2 start, Vector2 end, Color color, float thickness)
-        {
-            float dist = Vector2.Distance(start, end);
-            if (dist < 0.01f) return;
-
-            GameObject line = new GameObject("WaypointLine");
-            line.transform.position = new Vector3((start.x + end.x) / 2f, (start.y + end.y) / 2f, 0f);
-            line.transform.localScale = new Vector3(dist, thickness, 1f);
-
-            SpriteRenderer sr = line.AddComponent<SpriteRenderer>();
-            sr.sprite = whiteSprite;
-            sr.color = color;
-            sr.sortingOrder = 1;
-
-            float angle = Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg;
-            line.transform.rotation = Quaternion.Euler(0, 0, angle);
-        }
         private void UpdateVisuals()
         {
             if (player == null || playerView == null) return;
 
             SetCarTransform(playerView.transform, player);
-
-            if (wheelVisualizer != null && player != null)
-            {
-                float steerNorm = controller != null && controller.LastFuzzy != null ? controller.LastFuzzy.Steering : 0f;
-                wheelVisualizer.UpdateWheels(player, steerNorm);
-            }
 
             if (controller != null && showTrail)
             {
@@ -553,13 +492,7 @@ namespace AutonomousParking
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Открытая карта", GUILayout.Width(115))) LoadMap(MapData.Open());
             if (GUILayout.Button("Коридор", GUILayout.Width(85))) LoadMap(MapData.Corridor());
-            if (GUILayout.Button("Параллельная", GUILayout.Width(115))) LoadMap(MapData.Parallel());
-            if (GUILayout.Button("Перпендикулярная", GUILayout.Width(135))) LoadMap(MapData.Perpendicular());
-            if (GUILayout.Button("Узкий проезд", GUILayout.Width(115))) LoadMap(MapData.Narrow());
-            if (GUILayout.Button("Случайная", GUILayout.Width(95))) LoadMap(MapData.RandomMap(UnityEngine.Random.Range(0, 1000)));
-            if (GUILayout.Button("Лабиринт", GUILayout.Width(85))) LoadMap(MapData.Maze());
             if (GUILayout.Button("Змейка", GUILayout.Width(80))) LoadMap(MapData.Snake());
-            if (GUILayout.Button("Комнаты", GUILayout.Width(80))) LoadMap(MapData.Rooms());
             if (GUILayout.Button(paused ? "Продолжить" : "Пауза", GUILayout.Width(90))) paused = !paused;
             if (GUILayout.Button("Сброс", GUILayout.Width(70))) ResetSimulation();
             if (GUILayout.Button("Датчики", GUILayout.Width(80))) showSensors = !showSensors;
@@ -585,12 +518,6 @@ namespace AutonomousParking
                 " | Курс: " + (player == null ? 0 : (player.Heading * Mathf.Rad2Deg)).ToString("0.0") + "°");
             GUILayout.Label("Статус: " + statusMessage);
             GUILayout.Label("Правило: " + (controller == null ? "—" : controller.LastRule));
-            GUILayout.Label("Указатели: синий = точка разворота | красные машины = препятствия (добавить 2 кликами)");
-
-            if (statistics != null && statistics.TotalTime > 0f)
-            {
-                GUILayout.Label("Статистика: " + statistics.GetSummary());
-            }
             GUILayout.EndArea();
 
             if (editMode)
