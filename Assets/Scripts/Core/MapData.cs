@@ -43,10 +43,11 @@ namespace AutonomousParking
         }
         public void AddGarageWalls()
         {
-            float t = 0.3f; float m = 0.5f;
-            walls.Add(new RectData { x = garage.x - m, y = garage.y + garage.height - t / 2f, width = garage.width + m * 2f, height = t });
-            walls.Add(new RectData { x = garage.x - m, y = garage.y - t / 2f, width = garage.width + m * 2f, height = t });
-            walls.Add(new RectData { x = garage.x + garage.width + t / 2f, y = garage.y - m, width = t, height = garage.height + m * 2f });
+            // Только задняя (правая) стенка: машина не проедет насквозь.
+            // Верх/низ у входа убраны - они сужали вход и блокировали заезд
+            // при развороте не ровно на 180 (скрин: 169.5, TryStep=false).
+            float t = 0.3f;
+            walls.Add(new RectData { x = garage.x + garage.width + t / 2f, y = garage.y, width = t, height = garage.height });
         }
         public void AddBorderWalls()
         {
