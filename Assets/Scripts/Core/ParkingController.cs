@@ -7,7 +7,7 @@ namespace AutonomousParking
     {
         private readonly RangeSensors sensors = new RangeSensors();
 
-        private float phaseTime, stableTime, turnForwardTime, turnBackTime, approachTime;
+        private float phaseTime, stableTime, turnForwardTime, turnBackTime, approachTime, turnWaitTimer;
         private int turnStep;
 
         public List<Vector2> waypoints = new List<Vector2>();
@@ -29,7 +29,7 @@ namespace AutonomousParking
         {
             Phase = ParkingPhase.Approach;
             phaseTime = 0f; stableTime = 0f; turnForwardTime = 0f; turnBackTime = 0f; turnStep = 0;
-            approachTime = 0f; waypointIndex = 0; smoothSteer = 0f;
+            approachTime = 0f; waypointIndex = 0; smoothSteer = 0f; turnWaitTimer = 0f;
             Trail.Clear(); Trail.Add(car.RearAxle);
             DirectionChanges = 0; StopCount = 0;
 
@@ -161,18 +161,43 @@ namespace AutonomousParking
                 float headingErr = Geometry2D.NormalizeAngle(car.Heading - Mathf.PI) * Mathf.Rad2Deg;
                 float steerDir = headingErr > 0 ? -1f : 1f;
                 bool frontFree = sr.Front > 0.45f; bool rearFree = sr.Rear > 0.45f;
-                if (turnStep == 0)
+
+                // Взаимная блокировка: оба заблокированы -> ждём, потом уступаем (отъезд в сторону)
+                if (!frontFree && !rearFree)
                 {
-                    if (frontFree) { command = car.MaxForwardSpeed * 0.35f; steer = steerDir * 0.9f; ruleName = "Turn-FWD"; turnForwardTime += dt; }
-                    else { turnStep = 1; turnBackTime = 0f; }
+                    turnWaitTimer += dt;
+                    if (turnWaitTimer < 2.5f)
+                    {
+                        command = 0f; steer = 0f;
+                        ruleName = "Turn: WAIT obstacle";
+                    }
+                    else
+                    {
+                        // Уступаем: отъезд назад + поворот в свободную сторону
+                        float side = (sr.Left > sr.Right) ? 1f : -1f;
+                        command = -car.MaxReverseSpeed * 0.4f;
+                        steer = side * 0.85f;
+                        ruleName = "Turn: YIELD back-side";
+                        turnWaitTimer = 0f;
+                        turnStep = 1; turnForwardTime = 0f; turnBackTime = 0f;
+                    }
                 }
                 else
                 {
-                    if (rearFree) { command = -car.MaxReverseSpeed * 0.3f; steer = -steerDir * 0.9f; ruleName = "Turn-BACK"; turnBackTime += dt; }
-                    else { turnStep = 0; turnForwardTime = 0f; }
-                    if (turnBackTime > 1.2f) { turnStep = 0; turnForwardTime = 0f; }
+                    turnWaitTimer = 0f;
+                    if (turnStep == 0)
+                    {
+                        if (frontFree) { command = car.MaxForwardSpeed * 0.35f; steer = steerDir * 0.9f; ruleName = "Turn-FWD"; turnForwardTime += dt; }
+                        else { turnStep = 1; turnBackTime = 0f; }
+                    }
+                    else
+                    {
+                        if (rearFree) { command = -car.MaxReverseSpeed * 0.3f; steer = -steerDir * 0.9f; ruleName = "Turn-BACK"; turnBackTime += dt; }
+                        else { turnStep = 0; turnForwardTime = 0f; }
+                        if (turnBackTime > 1.2f) { turnStep = 0; turnForwardTime = 0f; }
+                    }
+                    if (turnForwardTime > 2.0f) { turnStep = 1; turnBackTime = 0f; }
                 }
-                if (turnForwardTime > 2.0f) { turnStep = 1; turnBackTime = 0f; }
             }
             else if (Phase == ParkingPhase.ReverseIn)
             {

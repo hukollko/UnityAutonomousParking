@@ -44,3 +44,5 @@
 - [v73] PathPlanner: margin 0.75 (half-width car), LOS проверяет расширенные стены (не режет углы)
 - [v73] ParkingController: лидар влияет на steer в Approach (sideBias по Left/Right лучам)
 - [v73] Rooms: две двери у каждой комнаты, без тупиков
+- [v74] GitHub push: https://github.com/hukollko/UnityAutonomousParking
+- [v74] Turn deadlock fix: если front+rear оба заблокированы -> ждём 2.5с, потом отъезд назад-в-сторону (уступка препятствию)
