@@ -72,6 +72,23 @@ namespace AutonomousParking
             return m;
         }
 
+        public static MapData Snake()
+        {
+            MapData m = new MapData();
+            m.name = "Змейка";
+            m.garage = new RectData { x = 23f, y = 6.5f, width = 5f, height = 4f };
+            m.walls.Clear();
+            m.walls.Add(new RectData { x = 7f, y = 12f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 11f, y = 0f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 15f, y = 12f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 19f, y = 0f, width = 0.8f, height = 6f });
+            m.walls.Add(new RectData { x = 22.4f, y = 6f, width = 0.6f, height = 0.5f });
+            m.walls.Add(new RectData { x = 22.4f, y = 10.5f, width = 0.6f, height = 0.5f });
+            m.walls.Add(new RectData { x = 28f, y = 6f, width = 0.6f, height = 5f });
+            m.playerStart = new CarStartData { x = 4f, y = 9f, heading = 0f };
+            m.preGaragePoint = new PointData { x = 19.5f, y = 8.5f };
+            return m;
+        }
         public void Validate()
         {
             if (walls == null) walls = new List<RectData>();
